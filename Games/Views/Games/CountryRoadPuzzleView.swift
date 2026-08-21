@@ -22,9 +22,9 @@ struct CountryRoadPuzzleView: View {
                 selectedPathOrder: viewModel.selectedPathOrder,
                 incorrectSelectedCells: viewModel.finishResult?.incorrectSelectedCells ?? [],
                 isPathClosed: viewModel.isPathClosed,
-                onCellTap: viewModel.toggleCell,
                 onCellDragSelect: viewModel.selectCellInPath,
-                onCellDragDeselect: viewModel.deselectCellInPath
+                onCellDragDeselect: viewModel.deselectCellInPath,
+                onCellDragClose: viewModel.closePathIfPossible
             )
             .frame(maxWidth: 520)
             .aspectRatio(1, contentMode: .fit)
@@ -81,9 +81,9 @@ private struct CountryRoadBoardView: View {
     let selectedPathOrder: [GridCoordinate]
     let incorrectSelectedCells: Set<GridCoordinate>
     let isPathClosed: Bool
-    let onCellTap: (GridCoordinate) -> Void
     let onCellDragSelect: (GridCoordinate) -> Void
     let onCellDragDeselect: (GridCoordinate) -> Void
+    let onCellDragClose: (GridCoordinate, GridCoordinate) -> Bool
 
     @State private var dragMode: CountryRoadDragMode?
     @State private var pendingDragStart: GridCoordinate?
@@ -182,9 +182,6 @@ private struct CountryRoadBoardView: View {
             .fill(color)
             .frame(width: cellLength, height: cellLength)
             .contentShape(Rectangle())
-            .onTapGesture {
-                onCellTap(coordinate)
-            }
             .position(center(for: coordinate, cellLength: cellLength))
     }
 
@@ -236,9 +233,10 @@ private struct CountryRoadBoardView: View {
                 dragMode = .deselecting
                 onCellDragDeselect(start)
                 onCellDragDeselect(next)
+            } else if onCellDragClose(start, next) {
+                dragMode = .closing
             } else {
                 dragMode = .closing
-                onCellDragSelect(next)
             }
         } else {
             dragMode = .selecting

@@ -4,8 +4,8 @@
 
 Add the first playable interaction layer for Country Road puzzles while keeping the input model simple:
 
-- The user taps grid cells to mark whether each cell is part of their proposed path.
-- No drag or drawing gestures in this pass.
+- The user swipes through grid cells to mark the ordered cells in their proposed path.
+- Tapping a grid cell does not change the path in this pass.
 - No correctness feedback while the user is building the path.
 - `Finish` becomes available only when the selected cells form one closed, non-branching loop.
 - After `Finish`, validate the selected loop against the generated puzzle solution and identify selected cells that are not correct.
@@ -22,14 +22,16 @@ The current puzzle model already includes useful solution data:
 - `CountryRoadPuzzle.regionByCell`
 - `CountryRoadPuzzle.cellsByRegion`
 
-The first user interaction pass can store the user's candidate as selected cells instead of edges because tapping cells is the only planned input. Edge storage may become useful later if drawing gestures are added.
+The first user interaction pass can store the user's candidate as selected cells plus an ordered path. Edge storage may become useful later if more precise drawing gestures are added.
 
 ## Interaction Scope
 
 In scope:
 
-- Tap a grid cell to toggle it between selected and unselected.
-- Drag across grid cells to select newly entered cells in drag order.
+- Swipe across grid cells to select newly entered cells in drag order.
+- Swipe backward through the selected path to remove cells.
+- Swipe from the last ordered cell back into the first ordered cell to close the loop.
+- Leave single taps on grid cells as no-ops for now.
 - Render selected cells as the user's candidate path.
 - Add bottom controls to `CountryRoadPuzzleView`:
   - `Undo`
@@ -42,7 +44,7 @@ In scope:
 
 Out of scope:
 
-- Drag drawing gestures.
+- Tap-to-select or tap-to-toggle behavior.
 - Sequential undo history.
 - Real-time correctness feedback.
 - Hinting.
@@ -92,27 +94,19 @@ For the first UI pass, only `incorrectSelectedCells` needs to be shown on the bo
 
 ## Tap Behavior
 
-When the user taps a cell:
+When the user taps a cell, do nothing for now. Taps should not select, deselect, close, or validate the path. This keeps path entry exclusively tied to the swipe-through-cell gesture.
 
-1. Determine whether the cell is currently selected.
-2. If the cell is unselected, add it to `selectedPathCells`, append it to `selectedPathOrder`, and clear `isPathClosed`.
-3. If the cell is selected and it is the first cell in `selectedPathOrder`, the path has at least 4 cells, and the last ordered cell is orthogonally adjacent to it, set `isPathClosed = true` instead of deselecting it. This lets a user tap cells 0 through 27, then tap cell 0 again to close the loop.
-4. If the cell is selected but does not meet the close condition, remove it from `selectedPathCells` and `selectedPathOrder`, remember its previous order index for undo, and clear `isPathClosed`.
-5. Store non-closure toggles as `mostRecentAction`, replacing any previous undo action.
-6. Clear `finishResult`, because the board has changed since the last finish attempt.
-7. Recompute whether `Finish` should be enabled.
-
-This means undo is intentionally shallow. It only reverses the most recent tap or drag-added cell. After undo is used, `mostRecentAction` should become `nil`.
+Undo is intentionally shallow. It only reverses the most recent drag-added or drag-removed cell. After undo is used, `mostRecentAction` should become `nil`.
 
 ## Drag Behavior
 
-Drag input should use the same ordered path model as taps. The drag mode is determined from the first cell and, when needed, the next distinct cell:
+Drag input should use the ordered path model. The drag mode is determined from the first cell and, when needed, the next distinct cell:
 
 - If the drag starts on an unselected cell, the drag immediately enters selection mode.
 - If the drag starts on a selected cell, mode is pending until the drag enters a different cell.
 - If the pending selected start moves into an unselected cell, the drag enters selection mode so the user can continue an existing path from its endpoint.
 - If the pending selected start moves into the selected cell immediately before it in `selectedPathOrder`, the drag enters deselection mode and removes selected cells as the user moves backward through the path.
-- If the pending selected start moves into any other selected cell, treat the gesture as a loop-closing/connection no-op instead of deselecting. If that selected cell is the first ordered cell and the last ordered cell is adjacent to it, set `isPathClosed = true` so dragging through cells 0 through 27 and back into 0 closes the loop.
+- If the pending selected start moves into any other selected cell, treat the gesture as a loop-closing/connection no-op instead of deselecting. If the start is the last ordered cell, that selected cell is the first ordered cell, and the two are adjacent, set `isPathClosed = true` so dragging through cells 0 through 27 and back into 0 closes the loop.
 
 Selection-mode drag behavior:
 
@@ -194,7 +188,7 @@ Update `CountryRoadBoardView` so it can render candidate state:
 - Selected cells render as center-to-center path segments using `selectedPathOrder`, not raw adjacency.
 - Draw a segment only between consecutive cells in `selectedPathOrder` when those two cells are orthogonally adjacent.
 - When `isPathClosed` is true, also draw the closing segment between the last and first cells in `selectedPathOrder` if those two cells are orthogonally adjacent.
-- Do not visually connect all adjacent selected cells. Adjacent selected cells should only connect if the user tapped them consecutively in the path order, except for the final ordered closing segment described above.
+- Do not visually connect all adjacent selected cells. Adjacent selected cells should only connect if the user swiped through them consecutively in the path order, except for the final ordered closing segment described above.
 - If consecutive ordered cells are not orthogonally adjacent, skip that visual segment while keeping both cells selected.
 - Incorrect selected cells after finish receive an error treatment that is visually distinct from normal selection.
 - Clue numbers and region borders should remain readable above the selected path treatment.
@@ -209,7 +203,6 @@ let selectedPathCells: Set<GridCoordinate>
 let selectedPathOrder: [GridCoordinate]
 let incorrectSelectedCells: Set<GridCoordinate>
 let isPathClosed: Bool
-let onCellTap: (GridCoordinate) -> Void
 let onCellDragSelect: (GridCoordinate) -> Void
 let onCellDragDeselect: (GridCoordinate) -> Void
 ```
@@ -252,7 +245,7 @@ Keeping these separate avoids mixing generator invariants with gameplay validati
 2. Add a `CountryRoadUserPathValidator` for structural finish enablement and finish-time correctness validation.
 3. Update `CountryRoadBoardView` to accept selected and incorrect cell sets.
 4. Render selected cells as center-to-center path segments between consecutive cells in `selectedPathOrder`.
-5. Add tap handling to grid cells.
+5. Leave grid-cell taps inert.
 6. Add drag handling that selects or deselects cells based on the drag's starting cell.
 7. Remove scrolling around the board so drag selection and deselection are reliable.
 8. Add `Undo` and `Finish` buttons below the board.
@@ -284,7 +277,7 @@ Unit tests are required for user-input validation. The main validation target is
 
 View-model interaction tests should cover:
 
-- Tapping a cell toggles selection, updates `selectedPathOrder`, and replaces the undo action.
+- Tapping a cell does not change selection, `selectedPathOrder`, undo state, or finish feedback.
 - Dragging from an unselected cell selects newly entered cells in drag order and replaces the undo action with the most recent added cell.
 - Dragging from a selected cell deselects selected cells entered during that gesture and replaces the undo action with the most recent removed cell.
 - Selection-mode drag does not duplicate already selected cells in `selectedPathOrder`.
@@ -294,17 +287,17 @@ View-model interaction tests should cover:
 
 Manual verification should cover:
 
-- Cells toggle on tap.
+- Tapping cells does not change the path.
 - Dragging from an unselected cell selects cells in order.
 - Dragging from a selected cell deselects selected cells in order.
 - Dragging across the board does not scroll the puzzle view.
 - `Undo` is disabled initially.
-- `Undo` reverses the most recent tap only.
+- `Undo` reverses the most recent drag-added or drag-removed cell only.
 - `Finish` stays disabled for incomplete shapes.
 - `Finish` enables for one closed loop shape.
 - Selected cells render as center-to-center path segments between consecutive ordered cells, plus the final ordered closing segment when `isPathClosed` is true.
 - Dragging from the last ordered selected cell into the first ordered selected cell marks the path closed and does not delete cells.
-- Adjacent selected cells that were not tapped consecutively do not receive an invented visual segment.
+- Adjacent selected cells that were not swiped consecutively do not receive an invented visual segment.
 - Incorrect selected cells are marked only after finish.
 - A solved finish displays a success message without locking the board.
 - Regenerating the puzzle resets selected cells, undo state, and finish result.

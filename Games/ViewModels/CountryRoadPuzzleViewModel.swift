@@ -45,32 +45,6 @@ final class CountryRoadPuzzleViewModel {
         resetUserInteraction()
     }
 
-    func toggleCell(_ coordinate: GridCoordinate) {
-        let wasSelected = selectedPathCells.contains(coordinate)
-        let previousOrderIndex = selectedPathOrder.firstIndex(of: coordinate)
-
-        if wasSelected {
-            if closePathIfPossible(at: coordinate) {
-                return
-            }
-
-            selectedPathCells.remove(coordinate)
-            selectedPathOrder.removeAll { $0 == coordinate }
-        } else {
-            selectedPathCells.insert(coordinate)
-            selectedPathOrder.append(coordinate)
-        }
-
-        isPathClosed = false
-        mostRecentAction = CountryRoadCellToggleAction(
-            coordinate: coordinate,
-            previousValue: wasSelected,
-            newValue: !wasSelected,
-            previousOrderIndex: previousOrderIndex
-        )
-        finishResult = nil
-    }
-
     func selectCellInPath(_ coordinate: GridCoordinate) {
         guard !selectedPathCells.contains(coordinate) else {
             _ = closePathIfPossible(at: coordinate)
@@ -87,6 +61,17 @@ final class CountryRoadPuzzleViewModel {
             previousOrderIndex: nil
         )
         finishResult = nil
+    }
+
+    func closePathIfPossible(from start: GridCoordinate, to next: GridCoordinate) -> Bool {
+        guard selectedPathOrder.count >= 4,
+              start == selectedPathOrder.last,
+              next == selectedPathOrder.first,
+              start.isOrthogonallyAdjacent(to: next) else {
+            return false
+        }
+
+        return closePathIfPossible(at: next)
     }
 
     func deselectCellInPath(_ coordinate: GridCoordinate) {
